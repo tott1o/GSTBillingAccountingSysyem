@@ -64,13 +64,17 @@ export default function App() {
                         <Route path="sales" element={<SalesList />} />
                         <Route path="sales/new" element={<CreateSale />} />
                         <Route path="sales/:id" element={<SaleDetail />} />
+                        <Route path="sales/:id/edit" element={<CreateSale />} />
                         <Route path="purchases" element={<PurchaseList />} />
                         <Route path="purchases/new" element={<CreatePurchase />} />
                         <Route path="purchases/:id" element={<PurchaseDetail />} />
+                        <Route path="purchases/:id/edit" element={<CreatePurchase />} />
                         <Route path="sales-returns" element={<SalesReturnList />} />
                         <Route path="sales-returns/new" element={<CreateSalesReturn />} />
+                        <Route path="sales-returns/:id/edit" element={<CreateSalesReturn />} />
                         <Route path="purchase-returns" element={<PurchaseReturnList />} />
                         <Route path="purchase-returns/new" element={<CreatePurchaseReturn />} />
+                        <Route path="purchase-returns/:id/edit" element={<CreatePurchaseReturn />} />
                         <Route path="vouchers" element={<VoucherList />} />
                         <Route path="vouchers/new" element={<VoucherForm />} />
 

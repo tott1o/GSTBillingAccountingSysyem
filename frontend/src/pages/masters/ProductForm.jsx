@@ -39,6 +39,7 @@ export default function ProductForm() {
                         </div>
                         <div className="form-group"><label>GST Rate (%) *</label>
                             <select value={form.gst_rate} onChange={e => set('gst_rate', parseFloat(e.target.value))}>
+                                <option value={0}>0%</option>
                                 <option value={5}>5%</option><option value={12}>12%</option>
                                 <option value={18}>18%</option><option value={28}>28%</option>
                             </select>

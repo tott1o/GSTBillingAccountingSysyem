@@ -142,6 +142,102 @@ def get_sales_return(sid):
     return jsonify(result)
 
 
+# ──────────────────────────── UPDATE SALES RETURN ────────────────────────────
+@returns_bp.route('/sales-returns/<int:sid>', methods=['PUT'])
+def update_sales_return(sid):
+    data = request.get_json()
+    cid = g.company_id
+
+    existing = query_one("SELECT * FROM sales_return WHERE id=%s AND company_id=%s", (sid, cid))
+    if not existing:
+        return jsonify({'error': 'Sales return not found'}), 404
+
+    company = query_one("SELECT state_code FROM company WHERE id=%s", (cid,))
+    party = query_one("SELECT * FROM party WHERE id=%s AND company_id=%s", (data['party_id'], cid))
+    if not party:
+        return jsonify({'error': 'Party not found'}), 404
+
+    is_interstate = company['state_code'] != party.get('state_code', '')
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            items = data.get('items', [])
+            tt = tc = ts = ti = 0
+            processed = []
+            for it in items:
+                prod = query_one("SELECT gst_rate FROM product WHERE id=%s", (it['product_id'],))
+                it = _compute_tax(it, is_interstate, float(prod['gst_rate']) if prod else 18)
+                tt += it['taxable_amount']; tc += it['cgst_amount']; ts += it['sgst_amount']; ti += it['igst_amount']
+                processed.append(it)
+
+            total = round(tt + tc + ts + ti, 2)
+
+            cur.execute(
+                """UPDATE sales_return SET return_date=%s, original_sales_id=%s, party_id=%s, is_interstate=%s,
+                   total_taxable=%s, total_cgst=%s, total_sgst=%s, total_igst=%s, invoice_total=%s, notes=%s
+                   WHERE id=%s AND company_id=%s""",
+                (data['return_date'], data['original_sales_id'], data['party_id'], is_interstate,
+                 tt, tc, ts, ti, total, data.get('notes', ''), sid, cid)
+            )
+
+            cur.execute("DELETE FROM sales_return_item WHERE sales_return_id=%s", (sid,))
+            for it in processed:
+                cur.execute(
+                    """INSERT INTO sales_return_item
+                       (sales_return_id, product_id, quantity, rate, taxable_amount,
+                        cgst_rate, cgst_amount, sgst_rate, sgst_amount, igst_rate, igst_amount, amount)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (sid, it['product_id'], it['quantity'], it['rate'], it['taxable_amount'],
+                     it['cgst_rate'], it['cgst_amount'], it['sgst_rate'], it['sgst_amount'],
+                     it['igst_rate'], it['igst_amount'], it['amount'])
+                )
+
+            cur.execute("DELETE FROM ledger_transaction WHERE reference_type='sales_return' AND reference_id=%s AND company_id=%s",
+                        (sid, cid))
+            if party.get('ledger_id'):
+                cur.execute(
+                    """INSERT INTO ledger_transaction
+                       (company_id, ledger_id, transaction_date, reference_type, reference_id, debit, credit, narration)
+                       VALUES (%s,%s,%s,'sales_return',%s,%s,%s,%s)""",
+                    (cid, party['ledger_id'], data['return_date'], sid, total, 0, f"Sales Return {existing['return_no']}")
+                )
+
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return jsonify({'error': str(e)}), 500
+    finally:
+        conn.close()
+
+    return jsonify({'id': sid, 'return_no': existing['return_no'], 'invoice_total': total})
+
+
+# ──────────────────────────── DELETE SALES RETURN ────────────────────────────
+@returns_bp.route('/sales-returns/<int:sid>', methods=['DELETE'])
+def delete_sales_return(sid):
+    cid = g.company_id
+    existing = query_one("SELECT * FROM sales_return WHERE id=%s AND company_id=%s", (sid, cid))
+    if not existing:
+        return jsonify({'error': 'Sales return not found'}), 404
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM sales_return_item WHERE sales_return_id=%s", (sid,))
+            cur.execute("DELETE FROM ledger_transaction WHERE reference_type='sales_return' AND reference_id=%s AND company_id=%s",
+                        (sid, cid))
+            cur.execute("DELETE FROM sales_return WHERE id=%s AND company_id=%s", (sid, cid))
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return jsonify({'error': str(e)}), 500
+    finally:
+        conn.close()
+
+    return jsonify({'message': 'Sales return deleted successfully'})
+
+
 # ──────────────────────────── PURCHASE RETURN ────────────────────────────
 @returns_bp.route('/purchase-returns', methods=['GET'])
 def list_purchase_returns():
@@ -232,3 +328,99 @@ def get_purchase_return(pid):
     result = _sd(pr)
     result['items'] = _sd(items)
     return jsonify(result)
+
+
+# ──────────────────────────── UPDATE PURCHASE RETURN ────────────────────────────
+@returns_bp.route('/purchase-returns/<int:pid>', methods=['PUT'])
+def update_purchase_return(pid):
+    data = request.get_json()
+    cid = g.company_id
+
+    existing = query_one("SELECT * FROM purchase_return WHERE id=%s AND company_id=%s", (pid, cid))
+    if not existing:
+        return jsonify({'error': 'Purchase return not found'}), 404
+
+    company = query_one("SELECT state_code FROM company WHERE id=%s", (cid,))
+    party = query_one("SELECT * FROM party WHERE id=%s AND company_id=%s", (data['party_id'], cid))
+    if not party:
+        return jsonify({'error': 'Party not found'}), 404
+
+    is_interstate = company['state_code'] != party.get('state_code', '')
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            items = data.get('items', [])
+            tt = tc = ts = ti = 0
+            processed = []
+            for it in items:
+                prod = query_one("SELECT gst_rate FROM product WHERE id=%s", (it['product_id'],))
+                it = _compute_tax(it, is_interstate, float(prod['gst_rate']) if prod else 18)
+                tt += it['taxable_amount']; tc += it['cgst_amount']; ts += it['sgst_amount']; ti += it['igst_amount']
+                processed.append(it)
+
+            total = round(tt + tc + ts + ti, 2)
+
+            cur.execute(
+                """UPDATE purchase_return SET return_date=%s, original_purchase_id=%s, party_id=%s, is_interstate=%s,
+                   total_taxable=%s, total_cgst=%s, total_sgst=%s, total_igst=%s, invoice_total=%s, notes=%s
+                   WHERE id=%s AND company_id=%s""",
+                (data['return_date'], data['original_purchase_id'], data['party_id'], is_interstate,
+                 tt, tc, ts, ti, total, data.get('notes', ''), pid, cid)
+            )
+
+            cur.execute("DELETE FROM purchase_return_item WHERE purchase_return_id=%s", (pid,))
+            for it in processed:
+                cur.execute(
+                    """INSERT INTO purchase_return_item
+                       (purchase_return_id, product_id, quantity, rate, taxable_amount,
+                        cgst_rate, cgst_amount, sgst_rate, sgst_amount, igst_rate, igst_amount, amount)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (pid, it['product_id'], it['quantity'], it['rate'], it['taxable_amount'],
+                     it['cgst_rate'], it['cgst_amount'], it['sgst_rate'], it['sgst_amount'],
+                     it['igst_rate'], it['igst_amount'], it['amount'])
+                )
+
+            cur.execute("DELETE FROM ledger_transaction WHERE reference_type='purchase_return' AND reference_id=%s AND company_id=%s",
+                        (pid, cid))
+            if party.get('ledger_id'):
+                cur.execute(
+                    """INSERT INTO ledger_transaction
+                       (company_id, ledger_id, transaction_date, reference_type, reference_id, debit, credit, narration)
+                       VALUES (%s,%s,%s,'purchase_return',%s,%s,%s,%s)""",
+                    (cid, party['ledger_id'], data['return_date'], pid, 0, total, f"Purchase Return {existing['return_no']}")
+                )
+
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return jsonify({'error': str(e)}), 500
+    finally:
+        conn.close()
+
+    return jsonify({'id': pid, 'return_no': existing['return_no'], 'invoice_total': total})
+
+
+# ──────────────────────────── DELETE PURCHASE RETURN ────────────────────────────
+@returns_bp.route('/purchase-returns/<int:pid>', methods=['DELETE'])
+def delete_purchase_return(pid):
+    cid = g.company_id
+    existing = query_one("SELECT * FROM purchase_return WHERE id=%s AND company_id=%s", (pid, cid))
+    if not existing:
+        return jsonify({'error': 'Purchase return not found'}), 404
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM purchase_return_item WHERE purchase_return_id=%s", (pid,))
+            cur.execute("DELETE FROM ledger_transaction WHERE reference_type='purchase_return' AND reference_id=%s AND company_id=%s",
+                        (pid, cid))
+            cur.execute("DELETE FROM purchase_return WHERE id=%s AND company_id=%s", (pid, cid))
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return jsonify({'error': str(e)}), 500
+    finally:
+        conn.close()
+
+    return jsonify({'message': 'Purchase return deleted successfully'})

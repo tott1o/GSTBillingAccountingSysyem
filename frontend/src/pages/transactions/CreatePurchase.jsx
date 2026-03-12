@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import api from '../../api';
 
 export default function CreatePurchase() {
     const navigate = useNavigate();
+    const { id } = useParams();
+    const isEdit = Boolean(id);
+
     const [parties, setParties] = useState([]);
     const [products, setProducts] = useState([]);
     const [form, setForm] = useState({
@@ -12,11 +15,42 @@ export default function CreatePurchase() {
     const [items, setItems] = useState([{ product_id: '', quantity: 1, rate: 0 }]);
     const [error, setError] = useState('');
     const [selectedParty, setSelectedParty] = useState(null);
+    const [loadingData, setLoadingData] = useState(isEdit);
 
     useEffect(() => {
-        api.get('/parties').then(r => setParties(r.data));
-        api.get('/products').then(r => setProducts(r.data));
-    }, []);
+        const loadData = async () => {
+            const [partiesRes, productsRes] = await Promise.all([
+                api.get('/parties'),
+                api.get('/products'),
+            ]);
+            setParties(partiesRes.data);
+            setProducts(productsRes.data);
+
+            if (isEdit) {
+                try {
+                    const { data } = await api.get(`/purchases/${id}`);
+                    setForm({
+                        party_id: String(data.party_id),
+                        purchase_type: data.purchase_type || 'reg',
+                        bill_no: data.bill_no || '',
+                        bill_date: data.bill_date,
+                        notes: data.notes || '',
+                    });
+                    setItems(data.items.map(it => ({
+                        product_id: String(it.product_id),
+                        quantity: it.quantity,
+                        rate: it.rate,
+                    })));
+                    const party = partiesRes.data.find(p => p.id === data.party_id);
+                    setSelectedParty(party || null);
+                } catch (err) {
+                    setError('Failed to load purchase data');
+                }
+                setLoadingData(false);
+            }
+        };
+        loadData();
+    }, [id, isEdit]);
 
     const setF = (k, v) => setForm(f => ({ ...f, [k]: v }));
     const setItem = (i, k, v) => { const n = [...items]; n[i] = { ...n[i], [k]: v }; setItems(n); };
@@ -40,16 +74,23 @@ export default function CreatePurchase() {
                     product_id: parseInt(it.product_id), quantity: parseFloat(it.quantity), rate: parseFloat(it.rate),
                 }))
             };
-            const { data } = await api.post('/purchases', payload);
-            navigate(`/purchases/${data.id}`);
+            if (isEdit) {
+                await api.put(`/purchases/${id}`, payload);
+                navigate(`/purchases/${id}`);
+            } else {
+                const { data } = await api.post('/purchases', payload);
+                navigate(`/purchases/${data.id}`);
+            }
         } catch (err) { setError(err.response?.data?.error || 'Failed'); }
     };
 
     const fmt = n => '₹' + (n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
 
+    if (loadingData) return <div className="loading"><div className="spinner"></div>Loading...</div>;
+
     return (
         <div>
-            <div className="page-header"><div><h1>Create Purchase</h1><p className="subtitle">New purchase bill (Debit side)</p></div></div>
+            <div className="page-header"><div><h1>{isEdit ? 'Edit Purchase' : 'Create Purchase'}</h1><p className="subtitle">{isEdit ? 'Update purchase bill' : 'New purchase bill (Debit side)'}</p></div></div>
             <div className="card">
                 {error && <div style={{ marginBottom: 16, padding: '10px 14px', background: 'var(--danger-bg)', color: 'var(--danger)', borderRadius: 'var(--radius-md)', fontSize: 13 }}>{error}</div>}
                 <form onSubmit={handleSubmit}>
@@ -115,7 +156,7 @@ export default function CreatePurchase() {
                         </div>
                     </div>
                     <div className="form-actions">
-                        <button type="submit" className="btn btn-primary">Create Purchase</button>
+                        <button type="submit" className="btn btn-primary">{isEdit ? 'Update Purchase' : 'Create Purchase'}</button>
                         <button type="button" className="btn btn-secondary" onClick={() => navigate('/purchases')}>Cancel</button>
                     </div>
                 </form>

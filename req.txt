@@ -1,0 +1,301 @@
+data/requrments collected from aryadurga traders, mavungal, kasargod,kerala anadashram.p.o 
+
+==========================================
+create a company with
+	-> company_name
+	-> GSTIN
+	-> address
+	-> pincode
+	-> pan_no
+	-> mobile_no
+	-> email
+	-> state-code
+
+======================================
+main-working
+
+tabs:
+
+masters 
+	-> ledger creation
+	-> party creation
+	-> product creation
+
+transaction
+	-> sales
+		-> print taxinvoice_bill
+	-> purchase
+		-> print perchase_bill
+	-> sales_return
+	-> perchase_return
+	-> voucher entry
+
+inventory
+	-> stock_adjust
+		->addition (on when the purchase bill is not yet comes)
+		->deduction (on when the purchase bill arrive the deduce what adjested)
+
+reports
+	-> sales_report (credit)
+	-> purchase_report (debit)
+	-> stock_report
+	-> day-book
+	-> gst_report
+	-> ledger-report
+
+=======================================
+each forms
+
+---------------------------------------
+ledger creation (for local purchase and sales / real ledger)
+	-> name 
+	-> account-group
+		-> sundry-creditors
+		-> sundry-debtors
+		-> expense
+		-> income
+		-> sales
+		-> purchase
+		-> bank-account
+	-> opening debit
+	-> opening credit
+---------------------------------------
+party creation (create a leadger for each party craeted)
+	-> name
+	-> account-group
+		-> sundry-creditors
+		-> sundry-debtors
+		-> expense
+		-> income
+		-> sales
+		-> purchase
+		-> bank-account
+	-> opening debit
+	-> opening credit
+	-> GSTIN
+	-> address
+	-> pincode
+	-> pan_no
+	-> mobile_no
+	-> email
+	-> state-code
+----------------------------------------
+product creation
+	-> name 
+	-> units
+		-> kgs
+		-> nos
+	-> tax category (gst-rate)
+		-> 5%
+		-> 12%
+		-> 18%
+		-> 28%
+	-> HSN-code
+-----------------------------------------
+sales	(credit side) (partys ledger goes to credit)
+	-> invoice-no (automatically created 25-A001-___ )
+	-> ourcompany-details (automatically as per admin login)
+		-> company_name
+		-> GSTIN
+		-> address
+		-> pincode
+		-> pan_no
+		-> mobile_no
+		-> email
+		-> state-code
+		
+	-> select party
+		-> automatically display all party details
+			-> GSTIN
+			-> address
+			-> pincode
+			-> pan_no
+			-> mobile_no
+			-> email
+			-> state-code
+	-> select type
+		-> b2b
+		-> b2c
+	-> select products 
+		-> automatically display all product details
+			-> units
+			-> tax category (gst-rate)
+			-> HSN-code
+		-> quantity
+		-> rate
+		-> taxable amount (automatically calculate (qty*rate))
+		-> if (interstate){ //company.statecode==party.statecode
+			igst = full taxabiele;
+		   }else{
+			cgst = taxable/2;
+			sgst = taxable/2;	
+		   }
+	-> amount 
+	-> ewaybill-no
+	-> vechicle-no 
+	-> invoice total
+	
+
+-----------------------------------------
+
+purchase (debit side) (partys ledger goes to credit)
+	-> bill-no (add manually as per party invoice)
+	-> select party
+		-> automatically display all party details
+			-> GSTIN
+			-> address
+			-> pincode
+			-> pan_no
+			-> mobile_no
+			-> email
+			-> state-code
+	-> ourcompany-details (automatically as per admin login)
+		-> company_name
+		-> GSTIN
+		-> address
+		-> pincode
+		-> pan_no
+		-> mobile_no
+		-> email
+		-> state-code
+	-> select type
+		-> reg
+		-> un-reg
+	-> select products 
+		-> automatically display all product details
+			-> units
+			-> tax category (gst-rate)
+			-> HSN-code
+		-> quantity
+		-> rate
+		-> taxable amount (automatically calculate (qty*rate))
+		-> if (interstate){ //company.statecode==party.statecode
+			igst = full taxabiele;
+		   }else{
+			cgst = taxable/2;
+			sgst = taxable/2;	
+		   }
+	-> invoice total
+-----------------------------------------
+sales-return 
+	
+	-> bill-no (automatically generated return-bill-no)
+	-> sales-bill-no (which sale is returned)
+	-> select party
+		-> automatically display all party details
+			-> GSTIN
+			-> address
+			-> pincode
+			-> pan_no
+			-> mobile_no
+			-> email
+			-> state-code
+	-> ourcompany-details (automatically as per admin login)
+		-> company_name
+		-> GSTIN
+		-> address
+		-> pincode
+		-> pan_no
+		-> mobile_no
+		-> email
+		-> state-code
+	-> select products 
+		-> automatically display all product details
+			-> units
+			-> tax category (gst-rate)
+			-> HSN-code
+		-> quantity
+		-> rate
+		-> taxable amount (automatically calculate (qty*rate))
+		-> if (interstate){ //company.statecode==party.statecode
+			igst = full taxabiele;
+		   }else{
+			cgst = taxable/2;
+			sgst = taxable/2;	
+		   }
+	-> invoice total
+
+------------------------------------------
+perchase_return
+	-> bill-no (automatically generated return-bill-no)
+	-> sales-bill-no (which sale is returned)
+	-> select party
+		-> automatically display all party details
+			-> GSTIN
+			-> address
+			-> pincode
+			-> pan_no
+			-> mobile_no
+			-> email
+			-> state-code
+	-> ourcompany-details (automatically as per admin login)
+		-> company_name
+		-> GSTIN
+		-> address
+		-> pincode
+		-> pan_no
+		-> mobile_no
+		-> email
+		-> state-code
+	-> select products 
+		-> automatically display all product details
+			-> units
+			-> tax category (gst-rate)
+			-> HSN-code
+		-> quantity
+		-> rate
+		-> taxable amount (automatically calculate (qty*rate))
+		-> if (interstate){ //company.statecode==party.statecode
+			igst = full taxabiele;
+		   }else{
+			cgst = taxable/2;
+			sgst = taxable/2;	
+		   }
+	-> invoice total
+--------------------------------------------
+voucher-entry
+	-> voucher type
+		-> receipt (goes to the credit)(partys leger it goes to debit)
+		-> payment (goes to debit )(partys leger it goes to credit)
+	-> transcation type
+		-> cash-in-hand
+		-> cash-in-bank
+	-> voucher date 
+	-> voucher no
+	-> select ledger (which is normmaily party)(and should autmoatically updated to ledger)
+	-> show list of voucher entry
+--------------------------------------------
+stock report(as list)
+	
+	-> name 
+	-> units
+	-> tax category (gst-rate)
+	-> HSN-code
+	-> currnrt-qty ( qtyofpurchase - qtyofsales)
+	
+--------------------------------------------
+ledger-report (as list)
+
+credits and debits of party
+
+---------------------------------------------
+sales report
+
+all sales details as list
+
+---------------------------------------------
+purchase report
+
+all purchase as list
+---------------------------------------------
+day-book
+
+all sales, purcase , all transction details diaplayed as list
+-----------------------------------------
+
+
+
+
+
+
+

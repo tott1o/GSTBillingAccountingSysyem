@@ -133,7 +133,7 @@ CREATE TABLE product (
 
     UNIQUE (company_id, name),
     FOREIGN KEY (company_id) REFERENCES company(id) ON DELETE CASCADE,
-    CHECK (gst_rate IN (5.00, 12.00, 18.00, 28.00))
+    CHECK (gst_rate IN (0.00, 5.00, 12.00, 18.00, 28.00))
 );
 
 

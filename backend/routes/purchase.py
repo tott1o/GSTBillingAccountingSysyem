@@ -145,3 +145,108 @@ def get_purchase(pid):
     result['items'] = _sd(items)
     result['company'] = _sd(company)
     return jsonify(result)
+
+
+# ──────────────────────────── UPDATE PURCHASE ────────────────────────────
+@purchase_bp.route('/purchases/<int:pid>', methods=['PUT'])
+def update_purchase(pid):
+    data = request.get_json()
+    company_id = g.company_id
+
+    existing = query_one("SELECT * FROM purchase WHERE id=%s AND company_id=%s", (pid, company_id))
+    if not existing:
+        return jsonify({'error': 'Purchase not found'}), 404
+
+    company = query_one("SELECT state_code FROM company WHERE id=%s", (company_id,))
+    party = query_one("SELECT * FROM party WHERE id=%s AND company_id=%s", (data['party_id'], company_id))
+    if not party:
+        return jsonify({'error': 'Party not found'}), 404
+
+    is_interstate = company['state_code'] != party.get('state_code', '')
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            items = data.get('items', [])
+            total_taxable = total_cgst = total_sgst = total_igst = 0
+            processed = []
+            for it in items:
+                product = query_one("SELECT gst_rate FROM product WHERE id=%s", (it['product_id'],))
+                gst_rate = float(product['gst_rate']) if product else 18
+                it = _compute_tax(it, is_interstate, gst_rate)
+                total_taxable += it['taxable_amount']
+                total_cgst += it['cgst_amount']
+                total_sgst += it['sgst_amount']
+                total_igst += it['igst_amount']
+                processed.append(it)
+
+            invoice_total = round(total_taxable + total_cgst + total_sgst + total_igst, 2)
+
+            cur.execute(
+                """UPDATE purchase SET bill_no=%s, bill_date=%s, party_id=%s, purchase_type=%s, is_interstate=%s,
+                   total_taxable=%s, total_cgst=%s, total_sgst=%s, total_igst=%s, invoice_total=%s, notes=%s
+                   WHERE id=%s AND company_id=%s""",
+                (data['bill_no'], data['bill_date'], data['party_id'],
+                 data.get('purchase_type', 'reg'), is_interstate,
+                 total_taxable, total_cgst, total_sgst, total_igst, invoice_total,
+                 data.get('notes', ''), pid, company_id)
+            )
+
+            cur.execute("DELETE FROM purchase_item WHERE purchase_id=%s", (pid,))
+            for it in processed:
+                cur.execute(
+                    """INSERT INTO purchase_item
+                       (purchase_id, product_id, quantity, rate, taxable_amount,
+                        cgst_rate, cgst_amount, sgst_rate, sgst_amount,
+                        igst_rate, igst_amount, amount)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (pid, it['product_id'], it['quantity'], it['rate'],
+                     it['taxable_amount'], it['cgst_rate'], it['cgst_amount'],
+                     it['sgst_rate'], it['sgst_amount'], it['igst_rate'],
+                     it['igst_amount'], it['amount'])
+                )
+
+            cur.execute("DELETE FROM ledger_transaction WHERE reference_type='purchase' AND reference_id=%s AND company_id=%s",
+                        (pid, company_id))
+            if party.get('ledger_id'):
+                cur.execute(
+                    """INSERT INTO ledger_transaction
+                       (company_id, ledger_id, transaction_date, reference_type, reference_id, debit, credit, narration)
+                       VALUES (%s,%s,%s,'purchase',%s,%s,%s,%s)""",
+                    (company_id, party['ledger_id'], data['bill_date'],
+                     pid, invoice_total, 0, f"Purchase Bill {data['bill_no']}")
+                )
+
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return jsonify({'error': str(e)}), 500
+    finally:
+        conn.close()
+
+    return jsonify({'id': pid, 'invoice_total': invoice_total})
+
+
+# ──────────────────────────── DELETE PURCHASE ────────────────────────────
+@purchase_bp.route('/purchases/<int:pid>', methods=['DELETE'])
+def delete_purchase(pid):
+    company_id = g.company_id
+    existing = query_one("SELECT * FROM purchase WHERE id=%s AND company_id=%s", (pid, company_id))
+    if not existing:
+        return jsonify({'error': 'Purchase not found'}), 404
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM purchase_item WHERE purchase_id=%s", (pid,))
+            cur.execute("DELETE FROM ledger_transaction WHERE reference_type='purchase' AND reference_id=%s AND company_id=%s",
+                        (pid, company_id))
+            cur.execute("DELETE FROM purchase WHERE id=%s AND company_id=%s", (pid, company_id))
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return jsonify({'error': str(e)}), 500
+    finally:
+        conn.close()
+
+    return jsonify({'message': 'Purchase deleted successfully'})

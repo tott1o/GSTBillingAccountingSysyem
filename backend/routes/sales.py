@@ -190,3 +190,114 @@ def get_sale(sid):
     result['items'] = _serialize_decimal(items)
     result['company'] = _serialize_decimal(company)
     return jsonify(result)
+
+
+# ──────────────────────────── UPDATE SALE ────────────────────────────
+@sales_bp.route('/sales/<int:sid>', methods=['PUT'])
+def update_sale(sid):
+    data = request.get_json()
+    company_id = g.company_id
+
+    # Verify sale exists
+    existing = query_one("SELECT * FROM sales WHERE id=%s AND company_id=%s", (sid, company_id))
+    if not existing:
+        return jsonify({'error': 'Sale not found'}), 404
+
+    company = query_one("SELECT state_code FROM company WHERE id=%s", (company_id,))
+    party = query_one("SELECT * FROM party WHERE id=%s AND company_id=%s", (data['party_id'], company_id))
+    if not party:
+        return jsonify({'error': 'Party not found'}), 404
+
+    is_interstate = company['state_code'] != party.get('state_code', '')
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            # Process items
+            items = data.get('items', [])
+            total_taxable = total_cgst = total_sgst = total_igst = 0
+            processed_items = []
+            for it in items:
+                product = query_one("SELECT gst_rate FROM product WHERE id=%s", (it['product_id'],))
+                gst_rate = float(product['gst_rate']) if product else 18
+                it = _compute_tax(it, is_interstate, gst_rate)
+                total_taxable += it['taxable_amount']
+                total_cgst += it['cgst_amount']
+                total_sgst += it['sgst_amount']
+                total_igst += it['igst_amount']
+                processed_items.append(it)
+
+            invoice_total = round(total_taxable + total_cgst + total_sgst + total_igst, 2)
+
+            # Update sale header
+            cur.execute(
+                """UPDATE sales SET party_id=%s, invoice_date=%s, sale_type=%s, is_interstate=%s,
+                   total_taxable=%s, total_cgst=%s, total_sgst=%s, total_igst=%s, invoice_total=%s,
+                   eway_bill_no=%s, vehicle_no=%s, notes=%s
+                   WHERE id=%s AND company_id=%s""",
+                (data['party_id'], data.get('invoice_date'), data.get('sale_type', 'b2b'), is_interstate,
+                 total_taxable, total_cgst, total_sgst, total_igst, invoice_total,
+                 data.get('eway_bill_no', ''), data.get('vehicle_no', ''), data.get('notes', ''),
+                 sid, company_id)
+            )
+
+            # Delete old items and re-insert
+            cur.execute("DELETE FROM sales_item WHERE sales_id=%s", (sid,))
+            for it in processed_items:
+                cur.execute(
+                    """INSERT INTO sales_item
+                       (sales_id, product_id, quantity, rate, taxable_amount,
+                        cgst_rate, cgst_amount, sgst_rate, sgst_amount,
+                        igst_rate, igst_amount, amount)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (sid, it['product_id'], it['quantity'], it['rate'],
+                     it['taxable_amount'], it['cgst_rate'], it['cgst_amount'],
+                     it['sgst_rate'], it['sgst_amount'], it['igst_rate'],
+                     it['igst_amount'], it['amount'])
+                )
+
+            # Update ledger: delete old and re-post
+            cur.execute("DELETE FROM ledger_transaction WHERE reference_type='sales' AND reference_id=%s AND company_id=%s",
+                        (sid, company_id))
+            if party.get('ledger_id'):
+                cur.execute(
+                    """INSERT INTO ledger_transaction
+                       (company_id, ledger_id, transaction_date, reference_type, reference_id, debit, credit, narration)
+                       VALUES (%s,%s,%s,'sales',%s,%s,%s,%s)""",
+                    (company_id, party['ledger_id'], data.get('invoice_date'),
+                     sid, 0, invoice_total, f"Sales Invoice {existing['invoice_no']}")
+                )
+
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return jsonify({'error': str(e)}), 500
+    finally:
+        conn.close()
+
+    return jsonify({'id': sid, 'invoice_no': existing['invoice_no'], 'invoice_total': invoice_total})
+
+
+# ──────────────────────────── DELETE SALE ────────────────────────────
+@sales_bp.route('/sales/<int:sid>', methods=['DELETE'])
+def delete_sale(sid):
+    company_id = g.company_id
+    existing = query_one("SELECT * FROM sales WHERE id=%s AND company_id=%s", (sid, company_id))
+    if not existing:
+        return jsonify({'error': 'Sale not found'}), 404
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM sales_item WHERE sales_id=%s", (sid,))
+            cur.execute("DELETE FROM ledger_transaction WHERE reference_type='sales' AND reference_id=%s AND company_id=%s",
+                        (sid, company_id))
+            cur.execute("DELETE FROM sales WHERE id=%s AND company_id=%s", (sid, company_id))
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return jsonify({'error': str(e)}), 500
+    finally:
+        conn.close()
+
+    return jsonify({'message': 'Sale deleted successfully'})

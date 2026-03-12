@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import api from '../../api';
 
 export default function CreateSale() {
     const navigate = useNavigate();
+    const { id } = useParams();
+    const isEdit = Boolean(id);
+
     const [parties, setParties] = useState([]);
     const [products, setProducts] = useState([]);
     const [form, setForm] = useState({
@@ -13,11 +16,43 @@ export default function CreateSale() {
     const [items, setItems] = useState([{ product_id: '', quantity: 1, rate: 0 }]);
     const [error, setError] = useState('');
     const [selectedParty, setSelectedParty] = useState(null);
+    const [loadingData, setLoadingData] = useState(isEdit);
 
     useEffect(() => {
-        api.get('/parties').then(r => setParties(r.data));
-        api.get('/products').then(r => setProducts(r.data));
-    }, []);
+        const loadData = async () => {
+            const [partiesRes, productsRes] = await Promise.all([
+                api.get('/parties'),
+                api.get('/products'),
+            ]);
+            setParties(partiesRes.data);
+            setProducts(productsRes.data);
+
+            if (isEdit) {
+                try {
+                    const { data } = await api.get(`/sales/${id}`);
+                    setForm({
+                        party_id: String(data.party_id),
+                        sale_type: data.sale_type || 'b2b',
+                        invoice_date: data.invoice_date,
+                        eway_bill_no: data.eway_bill_no || '',
+                        vehicle_no: data.vehicle_no || '',
+                        notes: data.notes || '',
+                    });
+                    setItems(data.items.map(it => ({
+                        product_id: String(it.product_id),
+                        quantity: it.quantity,
+                        rate: it.rate,
+                    })));
+                    const party = partiesRes.data.find(p => p.id === data.party_id);
+                    setSelectedParty(party || null);
+                } catch (err) {
+                    setError('Failed to load sale data');
+                }
+                setLoadingData(false);
+            }
+        };
+        loadData();
+    }, [id, isEdit]);
 
     const setF = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
@@ -66,16 +101,23 @@ export default function CreateSale() {
                     product_id: parseInt(it.product_id), quantity: parseFloat(it.quantity), rate: parseFloat(it.rate),
                 }))
             };
-            const { data } = await api.post('/sales', payload);
-            navigate(`/sales/${data.id}`);
-        } catch (err) { setError(err.response?.data?.error || 'Failed to create sale'); }
+            if (isEdit) {
+                await api.put(`/sales/${id}`, payload);
+                navigate(`/sales/${id}`);
+            } else {
+                const { data } = await api.post('/sales', payload);
+                navigate(`/sales/${data.id}`);
+            }
+        } catch (err) { setError(err.response?.data?.error || `Failed to ${isEdit ? 'update' : 'create'} sale`); }
     };
 
     const fmt = n => '₹' + (n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
 
+    if (loadingData) return <div className="loading"><div className="spinner"></div>Loading...</div>;
+
     return (
         <div>
-            <div className="page-header"><div><h1>Create Sale</h1><p className="subtitle">New sales invoice (Credit side)</p></div></div>
+            <div className="page-header"><div><h1>{isEdit ? 'Edit Sale' : 'Create Sale'}</h1><p className="subtitle">{isEdit ? 'Update sales invoice' : 'New sales invoice (Credit side)'}</p></div></div>
             <div className="card">
                 {error && <div style={{ marginBottom: 16, padding: '10px 14px', background: 'var(--danger-bg)', color: 'var(--danger)', borderRadius: 'var(--radius-md)', fontSize: 13 }}>{error}</div>}
                 <form onSubmit={handleSubmit}>
@@ -158,7 +200,7 @@ export default function CreateSale() {
                     </div>
 
                     <div className="form-actions">
-                        <button type="submit" className="btn btn-primary">Create Sale Invoice</button>
+                        <button type="submit" className="btn btn-primary">{isEdit ? 'Update Sale Invoice' : 'Create Sale Invoice'}</button>
                         <button type="button" className="btn btn-secondary" onClick={() => navigate('/sales')}>Cancel</button>
                     </div>
                 </form>
